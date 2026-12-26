@@ -151,6 +151,7 @@
                     >
                         @if (supportsVisibility()) {
                             <mat-checkbox
+                                [attr.data-tv-initial]="$first ? '' : null"
                                 [checked]="category.selected"
                                 [disabled]="isSaving()"
                                 [aria-label]="category.name"

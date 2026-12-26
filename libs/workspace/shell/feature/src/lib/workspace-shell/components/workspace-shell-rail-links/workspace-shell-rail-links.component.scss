@@ -50,6 +50,17 @@
     }
 }
 
+// The links show their names only in the TV layout (`_tv-layout.scss`).
+.rail-label {
+    display: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--app-text-md);
+    font-weight: 500;
+}
+
 @for $i from 1 through 8 {
     .portal-rail-link:nth-child(#{$i}) {
         animation-delay: #{($i - 1) * 30}ms;

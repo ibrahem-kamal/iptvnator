@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.source.UnrecognizedInputFormatException;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.SessionCommands;
+import androidx.media3.ui.PlayerView;
 
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -68,6 +69,10 @@ public final class NativePlayerActivity extends Activity {
     private NativePlaybackRequest.TemporaryEntry temporaryEntry;
     private boolean hls;
     private boolean autoplay = true;
+    /** Opened by the TV layout: the page takes over what this player cannot decode. */
+    private boolean automatic;
+    private boolean errorShown;
+    private int zap;
     private boolean failed;
     private boolean ended;
     private boolean started;
@@ -107,6 +112,7 @@ public final class NativePlayerActivity extends Activity {
         setContentView(R.layout.activity_native_player);
         view = findViewById(R.id.native_player);
         if (savedState != null) view.setPictureMode(savedState.getInt("pictureMode"));
+        automatic = getIntent().getBooleanExtra("automatic", false);
         controls = new NativePlayerControls(this, view);
         muteButton = findViewById(R.id.native_mute);
         nativeVolume = getIntent().getFloatExtra("volume", 1f);
@@ -145,7 +151,21 @@ public final class NativePlayerActivity extends Activity {
         updateMuteButton();
         view.setShowRewindButton(!live);
         view.setShowFastForwardButton(!live);
+        if (automatic && live) {
+            controls.enableChannelKeys(this::zapChannel);
+            view.setControllerAutoShow(false);
+            view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
+            if (savedState == null) controls.announce(getIntent().getStringExtra("title"));
+        }
         view.requestFocus();
+    }
+
+    /** Leaves with a direction: the page owns the channel list and opens the next one. */
+    private void zapChannel(int step) {
+        if (isFinishing()) return;
+        zap = step;
+        finish();
+        overridePendingTransition(0, 0);
     }
 
     @Override
@@ -221,7 +241,8 @@ public final class NativePlayerActivity extends Activity {
                     || hasUnsupportedTrack(tracks, C.TRACK_TYPE_AUDIO)) {
                     failed = true;
                     player.stop();
-                    showError();
+                    if (automatic) finish();
+                    else showError();
                     return;
                 }
                 selectInitialCaption(tracks);
@@ -255,7 +276,11 @@ public final class NativePlayerActivity extends Activity {
                     retryNeedsFreshLink = true;
                 }
                 failed = true;
-                if (retryNeedsFreshLink) {
+                // A stream this player reached but cannot play goes to the web player; an
+                // unreachable one would fail there too, so the message stays here.
+                boolean unreachable = error.errorCode >= PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                    && error.errorCode < PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED;
+                if (retryNeedsFreshLink || (automatic && !unreachable)) {
                     finish();
                     return;
                 }
@@ -278,6 +303,7 @@ public final class NativePlayerActivity extends Activity {
                 return getAvailableCommands().contains(command);
             }
         } : player);
+        if (automatic && live) controls.hideController();
         prepareStream(stream);
     }
 
@@ -395,6 +421,7 @@ public final class NativePlayerActivity extends Activity {
     }
 
     private void showError() {
+        errorShown = true;
         view.setCustomErrorMessage(getString(R.string.native_playback_failed));
         view.setUseController(false);
         controls.showError();
@@ -538,7 +565,8 @@ public final class NativePlayerActivity extends Activity {
             .putExtra("position", savePosition ? position : 0)
             .putExtra("duration", savePosition ? duration : 0)
             .putExtra("played", playedMs()).putExtra("started", started)
-            .putExtra("ended", completed || (live && ended)).putExtra("failed", failed);
+            .putExtra("ended", completed || (live && ended)).putExtra("failed", failed)
+            .putExtra("dismissed", errorShown).putExtra("zap", zap);
     }
 
     private long playedMs() {

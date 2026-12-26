@@ -74,4 +74,18 @@
             android:contentDescription="@string/native_playback_mute"
             android:tint="@android:color/white" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/native_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#CC000000"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingHorizontal="48dp"
+        android:paddingVertical="24dp"
+        android:textColor="@android:color/white"
+        android:textSize="28sp"
+        android:visibility="gone" />
 </FrameLayout>

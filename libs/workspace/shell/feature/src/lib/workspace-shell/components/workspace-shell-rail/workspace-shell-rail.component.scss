@@ -173,6 +173,12 @@
     opacity: 0.5;
 }
 
+.rail-label {
+    display: none;
+    font-size: var(--app-text-md);
+    font-weight: 500;
+}
+
 .rail-footer {
     margin-top: auto;
 

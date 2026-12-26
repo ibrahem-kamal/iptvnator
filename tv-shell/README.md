@@ -120,8 +120,7 @@ For a debug APK already paired to a synthetic loopback server, run
 with that server's port reversed through ADB. The paired-only fixture needs an
 M3U source named `Synthetic Android library` containing a playable video channel
 named `Synthetic playable clip`. The regression re-enters the server address
-after Disconnect, then uses the saved Connect shortcut after a simulated HTTP
-503. Both paths must load the protected inventory with the existing pairing.
+after Disconnect, then uses the saved Connect shortcut after a simulated HTTP 503. Both paths must load the protected inventory with the existing pairing.
 It also verifies channel selection and decoded playback after visiting Settings.
 
 On a disposable emulator, run [the library connection tests](tests/android-library-connections.mjs)
@@ -243,11 +242,35 @@ from the configured `--www` directory, with symbolic links confined to that dire
 Inherited PWA limits: no EPG/XMLTV, no downloads, no embedded MPV (desktop-only
 features in IPTVnator).
 
+## The TV layout
+
+On a TV the app uses a ten-foot layout: a menu with names, larger text and no
+keyboard hints. Live TV shows categories and channels without a small picture,
+and the guide of the channel that played sits under the list. A film or series
+page hides the menu and the categories. `tv.js` sets the `tv-layout` class on
+`<html>` for it and
+[`_tv-layout.scss`](../apps/web/src/_tv-layout.scss) holds the rules. The desktop
+couch mode and the touch layout do not use them.
+
+OK on a channel or on Play opens the built-in player (Media3) in fullscreen:
+
+- ▲ ▼ change the channel while the player's controls are hidden. The name of the
+  channel shows for a few seconds.
+- Back returns to the list, on the channel that played last.
+- A stream that player does not accept or cannot decode plays in the web player,
+  beside the list. A network error stays on the player's screen: ▲ ▼ still
+  change the channel and Back returns.
+- Hold Menu or Back and turn off **Play in the built-in player** to always use
+  the web player.
+
 ## Trying the built-in player
+
+On a TV this player is the default (see [the TV layout](#the-tv-layout)). A phone
+or tablet starts in the web player and the steps below open the other one.
 
 On a phone or tablet, open the gear and choose **Playback → External player
 settings**. On a TV remote, hold Menu or Back. Turn on
-**Enable built-in player (experimental)**. Open a channel or start a
+**Play in the built-in player**. Open a channel or start a
 video, then select **Open in another player → Open in built-in player**. If the
 built-in player is disabled, its menu entry opens these playback settings;
 enable it, return and choose the player again. The action
@@ -392,18 +415,18 @@ includes the matching FFmpeg source archive with its artifacts.
 
 ## Installing on a Fire TV stick
 
-1. **Settings → My Fire TV → Developer options**: enable *Apps from unknown
-   sources* (or *Install unknown apps → Downloader*) and, for ADB, *ADB
-   debugging*.
-2. **Downloader**: install the *Downloader* app from the Appstore, enter the
+1. **Settings → My Fire TV → Developer options**: enable _Apps from unknown
+   sources_ (or _Install unknown apps → Downloader_) and, for ADB, _ADB
+   debugging_.
+2. **Downloader**: install the _Downloader_ app from the Appstore, enter the
    APK's URL from the GitHub release (right-click the `.apk` asset → copy
    link), install.
 3. **ADB** (from a PC on the same network):
-   ```bash
-   adb connect 192.168.x.x        # the stick's IP: Settings → My Fire TV → About → Network
-   adb install -r iptvnator-tv-shell-0.1.0-xxxxxxx.apk
-   ```
-4. Start *IPTVnator*. Add a source: **Sources → Add M3U / Add
+    ```bash
+    adb connect 192.168.x.x        # the stick's IP: Settings → My Fire TV → About → Network
+    adb install -r iptvnator-tv-shell-0.1.0-xxxxxxx.apk
+    ```
+4. Start _IPTVnator_. Add a source: **Sources → Add M3U / Add
    Xtream / Add Stalker**; OK on a text field opens the Fire TV keyboard.
 5. Install **VLC for Android** (Appstore) for `.ts` streams.
 
@@ -412,13 +435,13 @@ includes the matching FFmpeg source archive with its artifacts.
 Android TV and Fire TV also show the system pointer when you use a mouse or
 an air mouse. The D-pad still moves the focus ring.
 
-| Remote | Action |
-| --- | --- |
-| D-pad | move between elements (landing on a text field does not open the keyboard). On the picture ◀ ▶ seek and ▲ ▼ leave the picture or reach the controls. In a text field the arrows move the caret until it cannot move further. In the source search ▲ ▼ highlight a source and ▶ at the end of the text opens its actions |
-| OK | activate; on the picture: fullscreen; on a text field: keyboard. A held OK is one activation |
-| Back | close dialog/menu → leave fullscreen → previous page → (twice) exit the app; **hold**: IPTVnator settings (remotes without a Menu key) |
-| Menu | context menu of the focused item; on the picture: **Open in another player**, including when Media3 is disabled; older libraries fall back to external playback; **long press**: IPTVnator settings. The HDMI-CEC context-menu key and Y on a game controller do the same |
-| ▶⏸ ⏪ ⏩ | play/pause, −15 s, +30 s |
+| Remote   | Action                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D-pad    | move between elements (landing on a text field does not open the keyboard). ◀ ▶ move between the menu, the categories and the page; ▲ ▼ stay inside one of them. ◀ into the menu lands on the open section. On the picture ◀ ▶ seek and ▲ ▼ leave the picture or reach the controls. In a text field the arrows move the caret until it cannot move further. In the source search ▲ ▼ highlight a source and ▶ at the end of the text opens its actions |
+| OK       | activate; on the selected category: enter its list; on the channel that played: open it again; on the picture: fullscreen; on a text field: keyboard. A held OK is one activation                                                                                                                                                                                                                                                                       |
+| Back     | close dialog/menu → leave fullscreen → previous page → (twice) exit the app; **hold**: IPTVnator settings (remotes without a Menu key)                                                                                                                                                                                                                                                                                                                  |
+| Menu     | context menu of the focused item; on the picture: **Open in another player**, including when Media3 is disabled; older libraries fall back to external playback; **long press**: IPTVnator settings. The HDMI-CEC context-menu key and Y on a game controller do the same                                                                                                                                                                               |
+| ▶⏸ ⏪ ⏩ | play/pause, −15 s, +30 s                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 A physical keyboard can edit a D-pad-focused text field directly. Left and
 Right adjust the focused timeline or volume slider in fullscreen. Right
@@ -506,7 +529,7 @@ from a channel goes through its available row actions on the way to the preview.
 WWW=/path/to/dist/apps/web tv-shell/devserver/run-dev.sh        # http://127.0.0.1:43330
 # in a browser: F9 = Back, F10 = Menu, F8 = Play/Pause, F7 = external player
 # remote-control tests (Playwright, also run by the workflow) against the dev server
-node tv-shell/tests/tv-remote.mjs ; node tv-shell/tests/tv-longlist.mjs
+node tv-shell/tests/tv-remote.mjs ; node tv-shell/tests/tv-longlist.mjs ; node tv-shell/tests/tv-layout.mjs
 
 # native document-picker regression: a debug APK must already be installed
 # on an English-language Android emulator (physical devices are excluded)
@@ -583,10 +606,10 @@ adb shell dumpsys package com.amazon.webview.chromium | grep versionName
   first (Settings → Applications → Manage installed applications, or
   `adb uninstall org.tvshell.iptvnator`); builds from this repository share one
   key and update each other with `adb install -r`.
-- **Downloader refuses to install**: enable *Apps from unknown sources* (or
-  *Install unknown apps → Downloader*) in Developer options and use the direct
+- **Downloader refuses to install**: enable _Apps from unknown sources_ (or
+  _Install unknown apps → Downloader_) in Developer options and use the direct
   `.apk` link of the release.
-- **`adb connect` refused**: enable *ADB debugging*, accept the prompt on the TV
+- **`adb connect` refused**: enable _ADB debugging_, accept the prompt on the TV
   at the first `adb` command; the IP is under About → Network.
 
 ### Start-up
@@ -616,7 +639,7 @@ adb shell dumpsys package com.amazon.webview.chromium | grep versionName
 
 - **The picture does not fit the screen, or is too small**: the scale is
   `CSS width ÷ layout width` (on a 1080p Fire TV: 960 ÷ 1280 = 0.75). Check the
-  "Screen" line of the diagnostics and change *Interface size* (960 = large,
+  "Screen" line of the diagnostics and change _Interface size_ (960 = large,
   1280 = normal, 1600 = dense). If it is still cut off, report the "Screen"
   line and the build.
 - **Less animation than in a browser**: on purpose. `tv.js` turns off the
@@ -656,9 +679,9 @@ adb shell dumpsys package com.amazon.webview.chromium | grep versionName
 
 ### Data and memory
 
-- **Start over**: IPTVnator settings → *Erase IPTVnator data* (or uninstall the
+- **Start over**: IPTVnator settings → _Erase IPTVnator data_ (or uninstall the
   app). Data survives updates as long as the server port does not change.
-- **Inspect the page**: IPTVnator settings → *remote debugging*, then
+- **Inspect the page**: IPTVnator settings → _remote debugging_, then
   `chrome://inspect` on a PC with `adb connect`.
 
 ## Third-party notices

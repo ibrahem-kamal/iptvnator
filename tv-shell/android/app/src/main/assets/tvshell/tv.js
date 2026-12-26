@@ -157,9 +157,18 @@
         return el.closest('mat-checkbox,mat-radio-button');
     }
 
+    /** Content of a closed <details>: current Chromium still gives it a size, but no focus. */
+    function inClosedDetails(el) {
+        var details = el.closest('details:not([open])');
+        if (!details) return false;
+        var summary = details.querySelector('summary');
+        return !(summary && summary.contains(el)) || !!(details.parentElement && details.parentElement.closest('details:not([open])'));
+    }
+
     /** The ancestor walk and the computed style: asked only of the few elements that matter. */
     function isShown(el) {
         if (el.closest('[hidden],[inert],[aria-hidden="true"],.cdk-visually-hidden,.cdk-overlay-backdrop')) return false;
+        if (inClosedDetails(el)) return false;
         var cs = getComputedStyle(el);
         if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none') return false;
         if (cs.opacity !== '0') return true;
@@ -664,6 +673,72 @@
         return true;
     }
 
+    // ---- live TV in the built-in Android player ---------------------------------
+
+    /** OK on the item that already played natively: open the built-in player again. */
+    function reopenNativePlayback() {
+        return !window.dispatchEvent(new Event('iptvnator:android-playback-reopen', { cancelable: true }));
+    }
+
+    /** Keep the remote on the channel that plays, so Back from the player lands on it. */
+    function followPlayingRow(before, keys) {
+        var tries = 0;
+        (function look() {
+            if (keyPresses !== keys) return;
+            var row = document.querySelector('.channel-list-item.active');
+            if (row && isVisible(row) && (row !== before || tries > 10)) {
+                var target = rowMain(row);
+                if (ensureFocusable(target)) setFocus(target, { silent: true });
+                return;
+            }
+            if (++tries < 40) setTimeout(look, 100);
+        })();
+    }
+
+    /** The native player closed with Up/Down: open the neighbour of the channel it played. */
+    api.zap = function (step) {
+        var at = playingRows();
+        var before = document.querySelector('.channel-list-item.active');
+        var key = step > 0 ? 'PageDown' : 'PageUp';
+        var ev = new KeyboardEvent('keydown', { key: key, code: key, bubbles: true, cancelable: true });
+        ev.__tvshell = true;
+        // From the page, not from the focused row: a scrollable list keeps these keys for paging.
+        document.body.dispatchEvent(ev);
+        if (!ev.defaultPrevented) {
+            var next = at && at.rows[at.index + step];
+            if (!next) return reopenNativePlayback(); // the end of the list: stay on this channel
+            rowMain(next).click();
+            try { next.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ }
+        }
+        log('native zap ' + step + (ev.defaultPrevented ? ' (app)' : ''));
+        followPlayingRow(before, keyPresses);
+        return true;
+    };
+
+    function onNativePlaybackResult(event) {
+        var result = event.detail && event.detail.result;
+        var step = result && result.zap;
+        // After the app has settled this session.
+        if (step) setTimeout(function () { api.zap(step); }, 0);
+        else if (result && !desktopLayout) {
+            // A channel opened from a card comes back to its row in the list that replaced the cards.
+            var active = document.activeElement;
+            if (!active || active === document.body || active.closest('.channel-list-item')) followPlayingRow(null, keyPresses);
+        }
+    }
+
+    /** Categories are disabled while the account syncs: OK pressed meanwhile counts once they open. */
+    function openCategoryWhenReady(item) {
+        var keys = allPresses, tries = 0;
+        (function look() {
+            if (allPresses !== keys || !item.isConnected) return;
+            if (!item.disabled) {
+                item.click();
+                focusChannelsAfterCategory(item);
+            } else if (++tries < 200) setTimeout(look, 100);
+        })();
+    }
+
     /** OK on a live category: once its channels render, focus moves into the list. */
     function focusChannelsAfterCategory(catItem) {
         var first0 = document.querySelector('.channel-list-item');
@@ -672,6 +747,12 @@
             if (performance.now() - started > 6000) return; // a cold start can still be syncing the account
             var first = document.querySelector('.channel-list-item');
             var ready = first && isVisible(first) && (first !== first0 || performance.now() - started > 900);
+            // "All categories" shows cards until a channel plays.
+            if (!desktopLayout && !first && document.activeElement === catItem && performance.now() - started > 600 &&
+                document.querySelector('main mat-card')) {
+                move('right');
+                return;
+            }
             if (!ready || document.activeElement !== catItem) {
                 if (document.activeElement !== catItem && document.activeElement !== document.body) return; // the user moved on
                 setTimeout(wait, 120);
@@ -706,9 +787,48 @@
         var selected = /\bselected\b/.test(item.className) || item.getAttribute('aria-current') === 'true';
         storageSet(LAST_LIVE_KEY + route.base, selected ? '' : item.getAttribute('data-category-id') || '');
     }
+    /** The search page starts in its field; a return to earlier results keeps the app's own focus. */
+    function focusSearchField() {
+        var keys = allPresses, tries = 0;
+        (function look() {
+            if (!isSearchPage() || allPresses !== keys) return;
+            var field = searchField();
+            if (field) {
+                if (!field.value) setFocus(field, { silent: true });
+                return;
+            }
+            if (++tries < 30) setTimeout(look, 100);
+        })();
+    }
+
+    function sourceOf(path) {
+        var match = /\/workspace\/(?:playlists|xtreams|stalker)\/[^/]+/.exec(path || '');
+        return match ? match[0] : null;
+    }
+
+    /** A source just opened from the header (added or switched) starts on its first entry. */
+    function focusOpenedSource(path) {
+        var keys = allPresses, tries = 0;
+        (function look() {
+            if (allPresses !== keys || location.pathname !== path) return;
+            var active = document.activeElement;
+            var idle = !active || active === document.body || active.closest('.workspace-header');
+            if (idle && navigationScope() === document) {
+                var entry = document.querySelector('.sidebar .channel-content,.category-item.selected,.category-item');
+                if (entry && isVisible(entry) && qualifies(entry)) {
+                    setFocus(entry, { silent: true });
+                    return;
+                }
+            }
+            if (++tries < 50) setTimeout(look, 100);
+        })();
+    }
+
     function onRouteChange() {
         var path = location.pathname;
         if (path === lastPath) return;
+        if (!desktopLayout && sourceOf(path) && sourceOf(path) !== sourceOf(lastPath)) focusOpenedSource(path);
+        if (isSearchPage()) setTimeout(focusSearchField, 0);
         var prev = liveRoute(lastPath);
         lastPath = path;
         var now = liveRoute(path);
@@ -755,9 +875,92 @@
         });
         window.addEventListener('popstate', function () { try { onRouteChange(); } catch (e) { /* ignore */ } });
         document.addEventListener('click', onCategoryClick, true);
+        window.addEventListener('iptvnator:android-playback-result', onNativePlaybackResult);
         // A cold start reopens straight on Live TV: restore there too.
         lastPath = '';
         onRouteChange();
+    }
+
+    // ---- areas of the TV layout: menu | categories | channels | page ------------
+
+    /** "All categories" is a row of its own above the others. */
+    var CATEGORY_SELECTOR = '.category-item,.category-all-row';
+    var AREA_SELECTOR = 'aside.app-rail,.context-panel,.sidebar';
+
+    /** The column that holds el; a control of the page itself, a header or a dialog has none. */
+    function areaOf(el) {
+        return el && el.closest ? el.closest(AREA_SELECTOR) : null;
+    }
+
+    function searchField() {
+        var field = document.getElementById('workspace-shell-search-input');
+        return field && isVisible(field) && qualifies(field) ? field : null;
+    }
+
+    function isSearchPage() {
+        return /\/search\/?$/.test(location.pathname);
+    }
+
+    /**
+     * Left and Right move between areas, Up and Down stay inside one. `next` is what plain
+     * geometry found; the result replaces it, and null keeps the focus where it is.
+     */
+    function keepToArea(dir, src, scope, from, next) {
+        if (desktopLayout || !from || !next || scope !== document) return next;
+        var fromArea = areaOf(from), toArea = areaOf(next.el);
+        if (dir === 'down' || dir === 'up') {
+            // The header leads down into any column. From the page only into one that is really
+            // above or below it (the list over its guide), not one beside it.
+            if (!fromArea) return !toArea || !from.closest('main') || beamsOverlap(dir, src, rectOf(next.el)) ? next : null;
+            // The menu is a column of its own; a list may continue into the header or the guide.
+            if (toArea === fromArea || (!toArea && !fromArea.matches('aside.app-rail'))) return next;
+            // Another column sat nearer: the next entry of this one, however far (Settings at
+            // the bottom of the menu), else stay.
+            var inArea = findNext(dir, src, fromArea, from);
+            return inArea ? { el: inArea.el } : null;
+        }
+        // Into the menu: the section on screen, not the link that happens to be level.
+        if (dir === 'left' && toArea && toArea !== fromArea && toArea.matches('aside.app-rail')) {
+            var section = toArea.querySelector('[aria-current="page"],.is-active');
+            if (section && isVisible(section) && qualifies(section)) return { el: section };
+        }
+        // Past a channel row's own actions lies the guide of the channel that played: enter it at
+        // the programme on air, not at whichever toolbar button is nearest.
+        if (dir === 'right' && from.closest('.sidebar .channel-list-item') && next.el.closest('.epg')) {
+            var onAir = document.querySelector('.epg .is-now button');
+            return onAir && isVisible(onAir) && qualifies(onAir) ? { el: onAir } : next;
+        }
+        // The small buttons over a list (search, sort, manage) are reached upwards, inside the
+        // list's own column: Right from a category goes to the page beside it.
+        if (dir === 'right' && from.closest(CATEGORY_SELECTOR)) {
+            var page = contentScope(scope);
+            var inPage = page && !page.contains(from) && findNext(dir, src, page, from);
+            if (inPage) return { el: listEntry(inPage.el, from) };
+        }
+        return next;
+    }
+
+    /** The search page: the field sits in the header, its filters and results below. */
+    function searchStep(dir, from, next) {
+        if (desktopLayout || !isSearchPage() || navigationScope() !== document) return next;
+        var field = searchField();
+        if (!field) return next;
+        if (dir === 'down' && from === field) {
+            var result = document.querySelector('.results-grid mat-card,.results-grid [tabindex]');
+            if (result && isVisible(result) && ensureFocusable(result)) return { el: result };
+        }
+        if (dir === 'up' && from && from.closest('main') && next && !next.el.closest('main')) return { el: field };
+        return next;
+    }
+
+    /** Down from the last field of a dialog reaches its main button, not the one nearest. */
+    function dialogMainAction(dir, from, next) {
+        if (desktopLayout || dir !== 'down' || !from || !next) return next;
+        var actions = next.el.closest('.mat-mdc-dialog-actions');
+        if (!actions || actions.contains(from)) return next;
+        var main = actions.querySelectorAll('.mat-mdc-unelevated-button');
+        for (var i = main.length - 1; i >= 0; i--) if (qualifies(main[i])) return { el: main[i] };
+        return next;
     }
 
     function move(dir, retried) {
@@ -868,6 +1071,7 @@
                 if (picture && picture.isConnected && (scope === document || scope.contains(picture)) && qualifies(picture)) next = { el: picture };
             }
         }
+        next = dialogMainAction(dir, exclude, searchStep(dir, exclude, keepToArea(dir, src, scope, exclude, next)));
         // A channel row's own buttons (favourite, details) are side actions of that row: reached
         // by Right from the row, never by arriving from elsewhere. Up/Down from a heart, or Down
         // from the header, lands on the neighbouring channel instead of its heart.
@@ -948,6 +1152,13 @@
         scope = scope || navigationScope();
         var list = candidates(scope, exclude || null);
         if (!list.length) return false;
+        for (var k = 0; k < list.length; k++) {
+            // The app names the control a screen starts on.
+            if (!desktopLayout && list[k].el.closest('[data-tv-initial]')) {
+                setFocus(list[k].el, { silent: true });
+                return true;
+            }
+        }
         // Prefer whatever is closest to where focus last was, else top-left.
         var origin = lastRect || { left: 0, top: 0, right: 0, bottom: 0 };
         var best = null, bestScore = Infinity;
@@ -1083,8 +1294,10 @@
     }
 
     // ------------------------------------------------------------ key input
+    var allPresses = 0; // every key, arrows included
     var keyPresses = 0;
     function onKeyDown(event) {
+        allPresses++;
         if (!DIR[event.key]) keyPresses++; // arrows only move focus; OK/Back are choices
         if (event.defaultPrevented && !event.__tvshell) return;
         var dir = DIR[event.key];
@@ -1162,6 +1375,7 @@
             return;
         }
         if (event.key === 'Enter') {
+            if (active && active !== document.body && !event.repeat && !isTextField(active)) rememberOpener(active);
             if (document.fullscreenElement && (!active || active === document.body || active === document.fullscreenElement)) {
                 // A zap can replace the video element and drop its focus: OK still acts on the picture.
                 var shown = activeVideo();
@@ -1205,12 +1419,31 @@
                 } else toggleFullscreen(active);
                 return;
             }
-            var catItem = active.closest && active.closest('.category-item');
+            var catItem = active.closest && active.closest(desktopLayout ? '.category-item' : CATEGORY_SELECTOR);
+            if (!desktopLayout && catItem && catItem.disabled) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                openCategoryWhenReady(catItem);
+                return;
+            }
+            if (!desktopLayout && catItem && (/\bselected\b/.test(catItem.className) || catItem.getAttribute('aria-current') === 'true') && !catItem.disabled) {
+                // A click would clear the choice ("All categories" has its own entry): OK goes on
+                // into what the category lists.
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                move('right');
+                return;
+            }
             if (catItem && liveRoute(location.pathname)) {
                 focusChannelsAfterCategory(active);
             }
             var playingRow = active.closest && active.closest('.channel-list-item.active');
             if (playingRow && active === rowMain(playingRow) && !document.fullscreenElement) {
+                if (!desktopLayout && reopenNativePlayback()) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
                 var picture = activeVideo();
                 if (picture && picture.isConnected && !isUnplayable(picture) && picture.getBoundingClientRect().width > 0) {
                     event.preventDefault();
@@ -1361,6 +1594,17 @@
             active.blur();
             lastRect = rectOf(active);
             if (!touchLayout && focusFirst(null, active)) return true;
+        }
+        // A film playing inside its page: close the player first, as leaving the built-in player
+        // does. The page handles Escape for it.
+        if (!desktopLayout && !touchLayout && document.querySelector('app-portal-detail-shell app-web-player-view')) {
+            var close = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true });
+            close.__tvshell = true;
+            document.body.dispatchEvent(close);
+            if (close.defaultPrevented) {
+                scheduleRefocus();
+                return true;
+            }
         }
         // The app's own page-level Back lives in the workspace header. Match it by its
         // stable hooks (component class and the test id upstream relies on), not by the
@@ -2018,7 +2262,36 @@
         });
     }
 
-    var refocusTimer = null;
+    /** Back to a grid: the app returns focus to the card it opened once the grid is drawn. */
+    function catalogReturnPending() {
+        var saved = history.state && history.state.catalogReturnFocus;
+        return !!saved && saved.url === location.href;
+    }
+
+    // The entry last opened with OK on each page of this visit, for Back to land on.
+    var openedFrom = {};
+    function openerSelector(el) {
+        var token = el.classList && el.classList[0];
+        return el.tagName.toLowerCase() + (token && window.CSS && CSS.escape ? '.' + CSS.escape(token) : '');
+    }
+    function rememberOpener(el) {
+        // A virtual list redraws other rows at the same index: the app keeps its own place there.
+        if (desktopLayout || touchLayout || !el.closest('main') || el.closest('cdk-virtual-scroll-viewport,.channel-list-item')) return;
+        var selector = openerSelector(el);
+        openedFrom[location.href] = { selector: selector, index: Array.prototype.indexOf.call(document.querySelectorAll(selector), el) };
+    }
+    /** true: focused; null: worth another look; false: nothing to return to. */
+    function returnToOpener() {
+        var saved = openedFrom[location.href];
+        if (!saved || navigationScope() !== document) return false;
+        var el = document.querySelectorAll(saved.selector)[saved.index];
+        if (!el || !isVisible(el) || !ensureFocusable(el)) return null;
+        delete openedFrom[location.href];
+        setFocus(el, { silent: true });
+        return true;
+    }
+
+    var refocusTimer = null, returnWait = 0;
     function scheduleRefocus() {
         if (touchLayout) return;
         if (refocusTimer) clearTimeout(refocusTimer);
@@ -2026,6 +2299,16 @@
             refocusTimer = null;
             var active = document.activeElement;
             if (!active || active === document.body || !active.isConnected || !isVisible(active)) {
+                // A slow box draws the grid late: an early landing elsewhere would cancel the return.
+                var returned = catalogReturnPending() ? null : returnToOpener();
+                if (returned === null && returnWait < 20) {
+                    returnWait++;
+                    scheduleRefocus();
+                    return;
+                }
+                returnWait = 0;
+                if (returned) return;
+                delete openedFrom[location.href];
                 var scope = navigationScope();
                 var picture = scope === document.fullscreenElement && scope.querySelector('video');
                 // A tap releases button focus. Recover on the picture so the dock can still hide.
@@ -2038,11 +2321,42 @@
         }, 350);
     }
 
+    /** Focus on the whole page shows nothing: unless the app picks an entry first, start on one. */
+    function enterIdlePage(page) {
+        var keys = allPresses, tries = 0;
+        setTimeout(function look() {
+            if (document.activeElement !== page || allPresses !== keys || navigationScope() !== document) return;
+            if (returnToOpener() !== true && !enterContainer(page) && ++tries < 20) setTimeout(look, 200);
+        }, 1000);
+    }
+
+    /** A movie or series page takes focus as a whole when it opens: pass it on to Play. */
+    function focusMainDetailAction(page) {
+        var tries = 0;
+        (function look() {
+            if (document.activeElement !== page) return;
+            var play = page.querySelector('.play-btn');
+            if (play && isVisible(play) && qualifies(play)) setFocus(play, { silent: true });
+            else if (++tries < 80) setTimeout(look, 100);
+        })();
+    }
+
     function installFocusMirror() {
         // Keep the ring on whatever the app focuses itself (dialog autofocus...).
         document.addEventListener('focusin', function (e) {
             var t = e.target;
             if (!t || t === document.body || t.nodeType !== 1) return;
+            var pane = !desktopLayout && t.closest('.cdk-overlay-pane');
+            if (pane && !pane.hasAttribute('data-tv-started')) {
+                // A dialog that names its first control starts there, wherever the app put focus.
+                var start = pane.querySelector('[data-tv-initial]');
+                if (start) {
+                    pane.setAttribute('data-tv-started', '');
+                    if (!start.contains(t) && focusFirst(start)) return;
+                }
+            }
+            if (!desktopLayout && t.tagName === 'APP-PORTAL-DETAIL-SHELL') focusMainDetailAction(t);
+            if (!desktopLayout && t.tagName === 'MAIN') enterIdlePage(t);
             var previous = document.querySelectorAll('.' + FOCUS_CLASS);
             for (var i = 0; i < previous.length; i++) if (previous[i] !== t) previous[i].classList.remove(FOCUS_CLASS);
             paintFocus(t);
@@ -2073,6 +2387,8 @@
 
     function installTvNavigation() {
         document.documentElement.classList.add('tv-shell');
+        // The app's ten-foot layout (apps/web/src/_tv-layout.scss).
+        if (!desktopLayout) document.documentElement.classList.add('tv-layout');
         document.body.classList.add('tv-shell');
         installStyle();
         installFocusMirror();

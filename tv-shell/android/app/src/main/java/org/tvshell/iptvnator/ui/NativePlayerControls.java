@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
+import android.widget.TextView;
 
 import androidx.annotation.OptIn;
 import androidx.core.graphics.Insets;
@@ -15,6 +16,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.PlayerControlView;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.TrackSelectionDialogBuilder;
 
@@ -31,7 +33,15 @@ final class NativePlayerControls {
     private final Button quality;
     private final Button picture;
     private Dialog dialog;
+    private final TextView title;
+    private final Runnable hideTitle;
+    private ChannelKeys channelKeys;
     private boolean failed;
+
+    /** -1 is the previous channel of the list, 1 the next one. */
+    interface ChannelKeys {
+        void change(int step);
+    }
 
     NativePlayerControls(Activity activity, NativePlayerView playerView) {
         this.activity = activity;
@@ -41,6 +51,8 @@ final class NativePlayerControls {
         subtitles = activity.findViewById(R.id.native_subtitles);
         quality = activity.findViewById(R.id.native_quality);
         picture = activity.findViewById(R.id.native_picture);
+        title = activity.findViewById(R.id.native_title);
+        hideTitle = () -> title.setVisibility(View.GONE);
         int padding = Math.round(8 * activity.getResources().getDisplayMetrics().density);
         ViewCompat.setOnApplyWindowInsetsListener(bar, (view, insets) -> {
             Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
@@ -136,8 +148,45 @@ final class NativePlayerControls {
         if (dialog != null) dialog.dismiss();
     }
 
+    void enableChannelKeys(ChannelKeys keys) {
+        channelKeys = keys;
+    }
+
+    /** Names the channel over the picture for a moment. */
+    void announce(String name) {
+        if (name == null || name.isEmpty()) return;
+        title.setText(name);
+        title.setVisibility(View.VISIBLE);
+        title.removeCallbacks(hideTitle);
+        title.postDelayed(hideTitle, 4000);
+    }
+
+    void hideController() {
+        PlayerControlView controller = playerView.findViewById(androidx.media3.ui.R.id.exo_controller);
+        if (controller != null) controller.hideImmediately();
+        bar.setVisibility(View.GONE);
+    }
+
+    /** Up and Down belong to the controls while those are on the screen. */
+    private int channelStep(KeyEvent event) {
+        if (channelKeys == null || event.getRepeatCount() > 0) return 0;
+        boolean picture = failed || bar.getVisibility() != View.VISIBLE;
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_CHANNEL_UP: return -1;
+            case KeyEvent.KEYCODE_CHANNEL_DOWN: return 1;
+            case KeyEvent.KEYCODE_DPAD_UP: return picture ? -1 : 0;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return picture ? 1 : 0;
+            default: return 0;
+        }
+    }
+
     boolean handleKeyEvent(KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_DOWN || dialog != null) return false;
+        int step = channelStep(event);
+        if (step != 0) {
+            channelKeys.change(step);
+            return true;
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && !bar.hasFocus()) {
             playerView.showController();
             (audio.isEnabled() ? audio : activity.findViewById(R.id.native_back)).requestFocus();

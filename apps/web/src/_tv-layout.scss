@@ -1,0 +1,146 @@
+// ─── TV layout ───────────────────────────────────────────────────────────────
+// Read from the sofa and driven with a D-pad. The Android TV and Fire TV shell
+// (`tv.js`) sets `tv-layout` on <html>; the desktop's couch mode and the touch
+// shell do not, so none of this reaches them. Rules that must beat a component's
+// own encapsulated style, or an inline size, carry `!important`.
+
+@mixin rules {
+    html.tv-layout {
+        // The type scale is in rem: every step grows with the root.
+        font-size: 18px;
+
+        // Keyboard shortcuts mean nothing on a remote.
+        kbd,
+        .command-trigger__shortcut {
+            display: none !important;
+        }
+
+        .command-trigger__icon {
+            display: inline-flex !important;
+        }
+
+        // Panels cannot be dragged or folded here. The buttons that bring back a
+        // panel folded earlier stay.
+        .resize-handle,
+        .header-sidebar-toggle,
+        .sidebar-hide-panels,
+        .rail-header__action--hide,
+        .all-channels-sidebar-toggle,
+        .groups-sidebar-toggle,
+        .collection-sidebar-toggle,
+        .sidebar-collapse-toggle {
+            display: none !important;
+        }
+
+        .category-item,
+        .category-all-row {
+            min-height: 44px;
+        }
+
+        // The larger text keeps the list's fixed row height.
+        .channel-list-item .channel-details {
+            gap: 0;
+        }
+
+        // Room for the focus ring of the cards at the edge of the scroller.
+        app-search-results .results-grid {
+            padding: 4px;
+        }
+
+        @include labelled-rail;
+        @include channel-page;
+        @include detail-page;
+    }
+}
+
+@mixin labelled-rail {
+    .workspace-shell {
+        grid-template-columns: 216px minmax(0, 1fr);
+    }
+
+    .app-rail {
+        align-items: stretch;
+
+        .portal-rail-link,
+        .rail-footer .rail-shortcut {
+            box-sizing: border-box;
+            width: 100% !important;
+            justify-content: flex-start !important;
+            gap: var(--app-space-3) !important;
+            padding-inline: var(--app-space-3) !important;
+        }
+
+        .rail-context-region {
+            max-width: none;
+            box-sizing: border-box;
+        }
+
+        .rail-label {
+            display: block;
+        }
+    }
+}
+
+// Categories and the channel list fill the page. The picture belongs to the
+// built-in player, so it takes no room here; the programme guide of the
+// channel that played stays under the list. While the web player is in charge,
+// or the full guide is open, the page keeps its usual picture beside the list.
+@mixin channel-page {
+    :is(
+            app-live-stream-layout,
+            app-stalker-live-stream-layout,
+            app-unified-live-tab,
+            app-video-player
+        ):has(> .sidebar:not(.sidebar-collapsed)):not(
+            :has(
+                app-web-player-view:not([data-native-playback]),
+                app-audio-player,
+                app-portal-detail-shell,
+                app-epg-guide
+            )
+        ) {
+        display: flex;
+        flex-direction: column;
+
+        > .sidebar {
+            flex: 1 1 0;
+            width: 100% !important;
+            max-width: none !important;
+            min-height: 0;
+        }
+
+        > .content-container {
+            flex: 0 0 auto;
+
+            > .video-player,
+            > app-standby-panel,
+            > .live-tab-select-prompt {
+                display: none;
+            }
+        }
+    }
+}
+
+// A movie or series page has one job: no menu and no categories beside it.
+@mixin detail-page {
+    .workspace-shell:has(app-portal-detail-shell) {
+        grid-template-columns: 0 minmax(0, 1fr);
+
+        app-workspace-shell-rail,
+        app-workspace-shell-context-sidebar,
+        app-playlist-switcher,
+        .search-field,
+        .header-actions-cluster {
+            display: none;
+        }
+
+        .workspace-body {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        // M3U movies open beside their own channel list.
+        app-video-player > .sidebar {
+            display: none;
+        }
+    }
+}

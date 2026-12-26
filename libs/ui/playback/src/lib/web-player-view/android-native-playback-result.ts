@@ -1,3 +1,4 @@
+import { DestroyRef, inject } from '@angular/core';
 import type { PersonalScope } from '@iptvnator/shared/interfaces/profiles';
 import type { PlayerTimeUpdate } from '../playback-history/player-time-update';
 
@@ -21,6 +22,26 @@ export function ownsAndroidPlayback(
     );
 }
 
+/** Follows the shell's playback events until the caller's context is destroyed. */
+export function followAndroidPlayback(
+    window: Window,
+    availability: () => void,
+    result: (event: Event) => void
+): void {
+    window.addEventListener(
+        'iptvnator:android-playback-availability',
+        availability
+    );
+    window.addEventListener('iptvnator:android-playback-result', result);
+    inject(DestroyRef).onDestroy(() => {
+        window.removeEventListener(
+            'iptvnator:android-playback-availability',
+            availability
+        );
+        window.removeEventListener('iptvnator:android-playback-result', result);
+    });
+}
+
 export interface AndroidPlaybackSession extends AndroidPlaybackOwner {
     readonly id: string;
     readonly pending: boolean;
@@ -33,6 +54,23 @@ export interface AndroidPlaybackSession extends AndroidPlaybackOwner {
     readonly fromRecovery: boolean;
     readonly unavailable?: boolean;
     readonly failed?: boolean;
+    readonly ended?: boolean;
+    /** The viewer saw the native error and left it. */
+    readonly dismissed?: boolean;
+    /** Opened by the TV layout rather than from a menu. */
+    readonly automatic?: boolean;
+}
+
+/** How a finished native attempt ended; null while none has. */
+export function androidPlaybackOutcome(session: AndroidPlaybackSession | null) {
+    if (!session || session.pending) return null;
+    return {
+        automatic: session.automatic === true,
+        ended: session.ended === true,
+        usable:
+            session.dismissed === true ||
+            !(session.failed || session.unavailable || session.linkFailed),
+    };
 }
 
 type AndroidPlaybackResult = {
@@ -43,6 +81,7 @@ type AndroidPlaybackResult = {
     readonly started?: boolean;
     readonly ended?: boolean;
     readonly failed?: boolean;
+    readonly dismissed?: boolean;
 };
 
 function readAndroidPlaybackResult(
@@ -142,7 +181,13 @@ export function createAndroidPlaybackResultListener(
             unavailable();
             return;
         }
-        update({ ...session, pending: false, failed: data.failed });
+        update({
+            ...session,
+            pending: false,
+            failed: data.failed,
+            ended: data.ended,
+            dismissed: data.dismissed,
+        });
         emitAndroidPlaybackUpdates(data, session, {
             ...events,
             isCurrent: () => current()?.id === session.id,

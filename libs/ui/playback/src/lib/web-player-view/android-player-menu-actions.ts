@@ -41,6 +41,27 @@ export class AndroidPlayerMenuActions implements AndroidPlaybackActions {
         }
     ) {}
 
+    /** The menu of a player view. */
+    static of(view: {
+        readonly androidPlayback: AndroidTvPlayback;
+        readonly androidExternal: AndroidTvExternalPlayback;
+        readonly resolvedPlayback: Signal<ResolvedPortalPlayback>;
+        readonly resolvedIsLive: Signal<boolean>;
+        readonly effectiveStartTime: Signal<number>;
+        readonly showCaptions: Signal<boolean>;
+        readonly fullscreenSurface: HTMLElement;
+    }): AndroidPlayerMenuActions {
+        return new AndroidPlayerMenuActions({
+            native: view.androidPlayback,
+            external: view.androidExternal,
+            playback: view.resolvedPlayback,
+            live: view.resolvedIsLive,
+            startTime: view.effectiveStartTime,
+            captions: view.showCaptions,
+            surface: view.fullscreenSurface,
+        });
+    }
+
     openBuiltIn(): void {
         const o = this.options;
         o.native.open(

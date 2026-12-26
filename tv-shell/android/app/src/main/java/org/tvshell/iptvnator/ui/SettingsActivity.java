@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
@@ -225,6 +226,7 @@ public class SettingsActivity extends Activity {
         ((TextView) findViewById(R.id.diagnostics)).setText(diagnostics());
         updateConnectionActions();
         if (tvDevice) {
+            markFocus(findViewById(R.id.done).getRootView());
             if (PhoneSection.fromKey(getIntent().getStringExtra(EXTRA_PHONE_SECTION)) == PhoneSection.PLAYBACK) {
                 nativePlayback.setFocusableInTouchMode(true);
                 nativePlayback.requestFocus();
@@ -233,6 +235,16 @@ public class SettingsActivity extends Activity {
             }
         }
         pairing.open(getIntent());
+    }
+
+    /** Draws a ring on whichever control the remote is on; the stock highlight is too faint. */
+    private void markFocus(View view) {
+        if (view instanceof TextView && view.isFocusable()) {
+            view.setForeground(getDrawable(R.drawable.tv_settings_focus));
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) markFocus(group.getChildAt(i));
+        }
     }
 
     private void applyPhoneSection(Intent intent) {

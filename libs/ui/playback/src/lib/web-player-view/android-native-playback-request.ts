@@ -12,6 +12,7 @@ import { readVideoVolume } from '../player-controls/web-video-controls.media-hel
 export type AndroidPlaybackWindow = Window & {
     TvShell?: { postMessage(message: string): void };
     iptvnatorAndroidPlaybackEnabled?: boolean;
+    iptvnatorAndroidPlaybackAuto?: boolean;
     iptvnatorAndroidScopedCheckpoints?: boolean;
 };
 
@@ -133,6 +134,7 @@ export function createAndroidNativePlaybackMessage(options: {
     captions: boolean;
     volume: number;
     audibleVolume: number;
+    automatic?: boolean;
 }): string {
     const {
         playback,
@@ -144,6 +146,7 @@ export function createAndroidNativePlaybackMessage(options: {
         captions,
         volume,
         audibleVolume,
+        automatic,
     } = options;
     const extension = getPlaybackMediaExtensionFromUrl(playback.streamUrl);
     const contentInfo = live ? undefined : playback.contentInfo;
@@ -169,6 +172,9 @@ export function createAndroidNativePlaybackMessage(options: {
                 extension
             ),
             live,
+            // Shown over the picture after a channel change.
+            title: live ? playback.title : undefined,
+            automatic: automatic || undefined,
             requiresFreshStreamUrl:
                 live && playback.requiresFreshStreamUrl === true,
             startTime,

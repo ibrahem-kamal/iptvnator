@@ -136,10 +136,14 @@ await key('Enter');
 await page.waitForURL('**/workspace/sources');
 const addM3u = page.getByRole('button', { name: 'Add M3U', exact: true });
 await expect(addM3u).toBeVisible();
-// Down enters the paste field. Right reaches its action, which has the
-// same name as the header button. Down then visits the source types.
+// Right leaves the menu for the page; Down stays inside the menu. In the page, Right from the
+// paste field reaches its action, which has the same name as the header button. Down then
+// visits the source types.
 const welcome = page.locator('app-welcome-paste');
 await key('ArrowDown', 3);
+await expect(page.getByRole('link', { name: 'Open settings', exact: true })).toBeFocused();
+await key('ArrowUp', 3);
+await key('ArrowRight');
 await expect(welcome.getByRole('textbox')).toBeFocused();
 await key('ArrowRight');
 await expect(welcome.getByRole('button', { name: 'Add source', exact: true })).toBeFocused();

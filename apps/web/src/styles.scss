@@ -5,6 +5,7 @@
 @use '../../../libs/ui/styles/scales';
 @use './settings-theme';
 @use './cover-size';
+@use './tv-layout';
 @use '../../../libs/ui/styles/breakpoints' as bp;
 
 // ─── Tailwind CSS ─────────────────────────────────────────────────────────────
@@ -198,6 +199,8 @@ textarea {
         overflow: hidden;
     }
 }
+
+@include tv-layout.rules;
 
 html.android-tv-shell {
     --app-overscroll-y: none;

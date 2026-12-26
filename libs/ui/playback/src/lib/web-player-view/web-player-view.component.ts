@@ -1,3 +1,4 @@
+import { AndroidAutoPlayback } from './android-auto-playback';
 import { AndroidPlayerMenuActions } from './android-player-menu-actions';
 import { AndroidPlayerMenuComponent } from './android-player-menu.component';
 import { AndroidTvExternalPlayback } from './android-tv-external-playback';
@@ -82,6 +83,7 @@ import { WebPlayerEmbeddedMpvMove } from './web-player-embedded-mpv-move';
     styleUrls: ['./web-player-view.component.scss'],
     host: {
         class: 'web-player-view',
+        '[attr.data-native-playback]': "androidAuto.holds() ? '' : null",
         '[attr.data-tv-inline-recovery]': 'androidPlayback.isShell || null',
     },
     imports: [
@@ -173,6 +175,9 @@ export class WebPlayerViewComponent implements OnDestroy {
     /** Channel/EPG snapshot for the embedded-MPV recording tracker. */
     readonly recordingMetadata = input<RecordingStartMetadata | null>(null);
 
+    /** Off for the mini player: it continues a stream the web engine runs. */
+    readonly nativeAutoOpen = input(true);
+
     readonly timeUpdate = output<PlayerTimeUpdate>();
     readonly externalFallbackRequested = output<PlaybackFallbackRequest>();
     readonly alternativeSourceRequested = output<string>();
@@ -180,6 +185,8 @@ export class WebPlayerViewComponent implements OnDestroy {
     readonly playbackFailed = output<PlaybackDiagnosticCode>();
     readonly playbackStarted = output<ResolvedPortalPlayback>();
     readonly playbackEnded = output<void>();
+    /** The viewer left the built-in TV player before the video ended. */
+    readonly nativePlaybackClosed = output<void>();
     readonly previousEpisodeRequested = output<void>();
     readonly nextEpisodeRequested = output<void>();
     /** Re-emitted embedded-MPV clean recording stop (stop enrichment). */
@@ -358,22 +365,17 @@ export class WebPlayerViewComponent implements OnDestroy {
     readonly recordingFolder = computed(
         () => this.settingsStore.recordingFolder?.() ?? ''
     );
-    readonly androidMenu = new AndroidPlayerMenuActions({
-        native: this.androidPlayback,
-        external: this.androidExternal,
-        playback: this.resolvedPlayback,
-        live: this.resolvedIsLive,
-        startTime: this.effectiveStartTime,
-        captions: this.showCaptions,
-        surface: this.fullscreenSurface,
-    });
+    readonly androidMenu: AndroidPlayerMenuActions =
+        AndroidPlayerMenuActions.of(this);
+    protected readonly androidAuto: AndroidAutoPlayback =
+        AndroidAutoPlayback.of(this, this.sourceSniff);
     private readonly ownership = createWebPlayerApplicationOwnership({
         sourceRevision: this.playbackSourceRevisionToken,
         token: this.playbackApplicationToken,
         binding: this.activeBinding,
         selectedPlayer: this.selectedPlayer,
         isLive: this.resolvedIsLive,
-        renderable: () => !this.sourceSniff.busy(),
+        renderable: () => !this.sourceSniff.busy() && !this.androidAuto.holds(),
         suspended: this.androidPlayback.suspended,
         handoff: this.applicationHandoff,
     });

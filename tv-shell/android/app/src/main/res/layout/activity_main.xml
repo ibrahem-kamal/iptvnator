@@ -8,6 +8,14 @@
     <!-- The WebView is created in code and inserted first (MainActivity.onCreate): inflating one
          while the system WebView is being updated would throw before the error panel can show. -->
 
+    <!-- Black between two channels, while the page opens the next one. -->
+    <View
+        android:id="@+id/zap_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
     <!-- Cover WebView startup until the app reports its first render. -->
     <LinearLayout
         android:id="@+id/splash"

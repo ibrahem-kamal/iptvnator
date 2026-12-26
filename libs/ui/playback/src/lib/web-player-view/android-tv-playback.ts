@@ -30,7 +30,9 @@ import {
     type FreshLivePlaybackResolver,
 } from './android-native-playback-request';
 import {
+    androidPlaybackOutcome,
     createAndroidPlaybackResultListener,
+    followAndroidPlayback,
     ownsAndroidPlayback,
     type AndroidPlaybackEvents,
     type AndroidPlaybackSession,
@@ -56,12 +58,22 @@ export class AndroidTvPlayback {
         this.window?.iptvnatorAndroidPlaybackEnabled === true
     );
     readonly isEnabled = this.enabled.asReadonly();
+    /** The shell asks for the native player first (TV layout). */
+    readonly automatic = signal(
+        this.window?.iptvnatorAndroidPlaybackAuto === true
+    );
     readonly isShell = typeof this.window?.TvShell?.postMessage === 'function';
     readonly failed = computed(() => this.ownedSession()?.failed === true);
     readonly unavailable = computed(
         () => this.ownedSession()?.unavailable === true
     );
     readonly suspended = computed(() => this.ownedSession() !== null);
+    /** How the latest native attempt for this item ended, until the web engine takes over. */
+    readonly outcome = computed(() =>
+        androidPlaybackOutcome(this.ownedSession())
+    );
+    /** Counts handovers to the web engine. */
+    readonly webReturns = signal(0);
     readonly pending = computed(() => this.ownedSession()?.pending ?? false);
     readonly refreshingLink = computed(
         () => this.pending() && this.ownedSession()?.refresh !== undefined
@@ -121,6 +133,7 @@ export class AndroidTvPlayback {
         const availability = () => {
             const enabled = window.iptvnatorAndroidPlaybackEnabled === true;
             this.enabled.set(enabled);
+            this.automatic.set(window.iptvnatorAndroidPlaybackAuto === true);
             this.profile.availability();
             if (!enabled && this.ownedSession()) {
                 if (this.freshLive) this.freshLive.returnToWeb();
@@ -137,23 +150,8 @@ export class AndroidTvPlayback {
                 onEnded: this.onEnded,
             }
         );
-        window.addEventListener(
-            'iptvnator:android-playback-availability',
-            availability
-        );
-        window.addEventListener('iptvnator:android-playback-result', result);
-        inject(DestroyRef).onDestroy(() => {
-            this.releaseSession();
-
-            window.removeEventListener(
-                'iptvnator:android-playback-availability',
-                availability
-            );
-            window.removeEventListener(
-                'iptvnator:android-playback-result',
-                result
-            );
-        });
+        inject(DestroyRef).onDestroy(() => this.releaseSession());
+        followAndroidPlayback(window, availability, result);
     }
 
     needsFreshLink(playback: ResolvedPortalPlayback): boolean {
@@ -187,7 +185,8 @@ export class AndroidTvPlayback {
         startTime: number,
         captions: boolean,
         surface: HTMLElement,
-        fromRecovery = false
+        fromRecovery = false,
+        automatic = false
     ): void {
         const window = this.window;
         const bridge = window?.TvShell;
@@ -200,7 +199,8 @@ export class AndroidTvPlayback {
             surface,
             live,
             fromRecovery,
-            resolver ? 'native' : undefined
+            resolver ? 'native' : undefined,
+            automatic
         );
         const { id } = session;
         afterNextRender(
@@ -303,7 +303,8 @@ export class AndroidTvPlayback {
         surface: HTMLElement,
         live: boolean,
         fromRecovery: boolean,
-        refresh?: 'native' | 'web'
+        refresh?: 'native' | 'web',
+        automatic = false
     ) {
         const session = {
             id: createRandomId(),
@@ -314,6 +315,7 @@ export class AndroidTvPlayback {
             ...captureAndroidPlaybackVolume(surface, this.ownedSession()),
             fromRecovery,
             fresh: refresh === 'native',
+            automatic,
         };
         this.webRetry.clear();
         this.session.set(session);
@@ -387,6 +389,7 @@ export class AndroidTvPlayback {
         const session = this.ownedSession();
         this.webRetry.clear();
         this.session.set(null);
+        this.webReturns.update((count) => count + 1);
         if (session) {
             restoreAndroidWebVolume(session);
             this.webVolume.set(session.volume);

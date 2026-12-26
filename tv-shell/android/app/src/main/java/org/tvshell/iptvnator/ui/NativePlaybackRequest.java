@@ -75,6 +75,8 @@ final class NativePlaybackRequest {
             .putExtra("url", stream.toString())
             .putExtra("hls", hls)
             .putExtra("live", Boolean.TRUE.equals(request.get("live")))
+            .putExtra("automatic", Boolean.TRUE.equals(request.get("automatic")))
+            .putExtra("title", title(request.get("title")))
             .putExtra("requiresFreshStreamUrl", Boolean.TRUE.equals(request.get("requiresFreshStreamUrl")))
             .putExtra("captions", Boolean.TRUE.equals(request.get("captions")))
             .putExtra("position", positionMs(request.get("startTime")))
@@ -286,6 +288,11 @@ final class NativePlaybackRequest {
         saved.putString("origin", origin);
         saved.putString("content", content);
         return saved;
+    }
+
+    private static String title(Object raw) {
+        String value = text(raw).trim();
+        return value.length() > 200 ? value.substring(0, 200) : value;
     }
 
     private static float volume(Object raw, float fallback) {

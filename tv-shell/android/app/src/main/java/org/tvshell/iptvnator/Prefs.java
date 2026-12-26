@@ -20,9 +20,11 @@ public class Prefs {
     public static final int DEFAULT_LAYOUT_WIDTH = 1280;
 
     private final SharedPreferences prefs;
+    private final boolean tvLayout;
 
     public Prefs(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
+        tvLayout = useTvLayout(context);
     }
 
     public enum LayoutMode { AUTO, TOUCH, TV }
@@ -79,8 +81,9 @@ public class Prefs {
         prefs.edit().putInt(KEY_LAYOUT_WIDTH, width).apply();
     }
 
+    /** On a TV the built-in player is the main one; on touch devices it stays opt-in. */
     public boolean nativePlayback() {
-        return prefs.getBoolean(KEY_NATIVE_PLAYBACK, false);
+        return prefs.getBoolean(KEY_NATIVE_PLAYBACK, tvLayout);
     }
 
     public void setNativePlayback(boolean enabled) {

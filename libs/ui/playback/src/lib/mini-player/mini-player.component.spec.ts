@@ -26,6 +26,7 @@ class PlayerStubComponent {
     readonly startTime = input(0);
     readonly volume = input(1);
     readonly playerOverride = input<unknown>(null);
+    readonly nativeAutoOpen = input(true);
     readonly timeUpdate = output<PlayerTimeUpdate>();
     readonly playbackEnded = output<void>();
 }

@@ -18,6 +18,7 @@
         <app-web-player-view
             class="mini-player__video"
             inert
+            [nativeAutoOpen]="false"
             [streamUrl]="current.playback.streamUrl"
             [playbackSessionKey]="current.key"
             [title]="current.playback.title"

@@ -103,12 +103,14 @@ if (onVideo) {
     const down = [];
     for (let i = 0; i < 3; i++) down.push(((await key('ArrowDown', 1, 300)) || '∅').slice(0, 80));
     console.log('  Down ×3 from the picture:\n    ' + down.join('\n    '));
-    check(down.some((d) => /button/.test(d)), 'buttons reachable below the picture');
+    // Up and Down stay beside the list: only Left returns to it.
+    check(!down.some((d) => /channel-content|context-menu/.test(d)), 'Down from the picture does not jump into the channel list');
     await reach(/^video/, ['ArrowRight', 'ArrowUp']);
     const up = [];
     for (let i = 0; i < 3; i++) up.push(((await key('ArrowUp', 1, 300)) || '∅').slice(0, 80));
     console.log('  Up ×3 from the picture:\n    ' + up.join('\n    '));
-    check(up.some((d) => /Copy stream URL|Copy diagnostics|Technical details/i.test(d)), 'the player error overlay actions are reachable');
+    // The names can fall outside the 80 characters kept above: match the class as well.
+    check(up.some((d) => /Copy stream URL|Copy diagnostics|Technical details|diagnostic__utility-button/i.test(d)), 'the player error overlay actions are reachable');
     await reach(/Copy stream URL/i, ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
     await key('Enter');
     await page.waitForTimeout(500);

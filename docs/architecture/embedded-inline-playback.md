@@ -138,7 +138,18 @@ Current limitation:
 
 ## Android TV Native Playback Pilot
 
-The Android shell can opt into a separate fullscreen Media3 activity. The web
+On a TV the Android shell opens each picked item in a separate fullscreen
+Media3 activity (`iptvnatorAndroidPlaybackAuto`); on a phone or tablet the
+viewer opts in and starts it from a menu. `AndroidAutoPlayback` holds the web
+engine back while the native player owns the item and hands the item to the web
+engine when that player rejects it or cannot decode it. A viewer who leaves a
+video on demand closes it (`nativePlaybackClosed`), unless the host continues
+with the next episode. OK on the item that already played raises the cancelable
+`iptvnator:android-playback-reopen` event. A result with `zap` (-1 or 1) asks
+`tv.js` for the neighbouring channel. The mini player continues a stream the web
+engine runs, so it turns this off with `nativeAutoOpen`.
+
+The web
 player unmounts its engine for the handoff and accepts the native activity's
 watch time and VOD position only while the originating playback owner is current.
 Returning to the web player cancels a pending Media3 launch before remounting,

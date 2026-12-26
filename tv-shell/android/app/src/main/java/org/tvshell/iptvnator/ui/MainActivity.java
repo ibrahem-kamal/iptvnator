@@ -119,6 +119,10 @@ public class MainActivity extends ComponentActivity {
     private TouchWindowInsets touchWindowInsets;
     private boolean tvDevice;
     private View splash;
+    private View zapCover;
+    private final Runnable hideZapCover = () -> zapCover.setVisibility(View.GONE);
+    private Runnable queuedNativePlayback;
+    private String queuedNativePlaybackId;
     private View errorPanel;
     private TextView errorText;
     private View customView;
@@ -196,6 +200,7 @@ public class MainActivity extends ComponentActivity {
         tvDevice = Prefs.isTvDevice(this);
         touchWindowInsets = new TouchWindowInsets(this, root);
         splash = findViewById(R.id.splash);
+        zapCover = findViewById(R.id.zap_cover);
         errorPanel = findViewById(R.id.error_panel);
         errorText = findViewById(R.id.error_text);
         Button retry = findViewById(R.id.error_retry);
@@ -335,7 +340,10 @@ public class MainActivity extends ComponentActivity {
                     armWatchdog();
                 }
                 // Never take the focus away from the error panel (an error page commits after onReceivedError).
-                if (loadedLayoutWidth != ShellSite.DEVICE_VIEWPORT && errorPanel.getVisibility() != View.VISIBLE) {
+                // In-app navigation finishes here as well: asking again while the WebView has focus would
+                // move the page's focus to its first element, away from where the page put it.
+                if (loadedLayoutWidth != ShellSite.DEVICE_VIEWPORT && errorPanel.getVisibility() != View.VISIBLE
+                        && (first || !view.hasFocus())) {
                     view.requestFocus(View.FOCUS_DOWN);
                 }
             }
@@ -733,6 +741,8 @@ public class MainActivity extends ComponentActivity {
 
     /** The screen stays on only while the page plays something (and during the start-up splash). */
     void setKeepScreenOn(boolean on) {
+        // The web player took the next channel: show it.
+        if (on && pageReady && zapCover != null) hideZapCover.run();
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -750,6 +760,7 @@ public class MainActivity extends ComponentActivity {
         splash.setVisibility(View.GONE);
         errorText.setText(message + "\n\n" + diagnostics());
         errorPanel.setVisibility(View.VISIBLE);
+        zapCover.setVisibility(View.GONE);
         updatePresentation();
         errorPanel.findViewById(R.id.error_retry).requestFocus();
     }
@@ -805,6 +816,7 @@ public class MainActivity extends ComponentActivity {
             if (focus == null || focus == webView) errorPanel.findViewById(R.id.error_retry).requestFocus();
             return super.dispatchKeyEvent(event);
         }
+        if (zapCover.getVisibility() == View.VISIBLE && handleZapKey(event)) return true;
         switch (code) {
             case KeyEvent.KEYCODE_BACK:
                 // A held Back opens the shell settings: remotes without a Menu key (Google TV, HDMI-CEC).
@@ -965,13 +977,22 @@ public class MainActivity extends ComponentActivity {
 
     private void updateNativePlaybackAvailability() {
         if (!pageReady) return;
-        js("window.iptvnatorAndroidPlaybackEnabled=" + prefs.nativePlayback()
+        boolean enabled = prefs.nativePlayback();
+        js("window.iptvnatorAndroidPlaybackEnabled=" + enabled
+            + ";window.iptvnatorAndroidPlaybackAuto=" + (enabled && loadedLayoutWidth != ShellSite.DEVICE_VIEWPORT)
             + ";window.iptvnatorAndroidScopedCheckpoints=true;window.dispatchEvent(new Event('iptvnator:android-playback-availability'))");
     }
 
     void playNative(String id, Object payload) {
+        if (nativePlaybackId != null) {
+            // The previous player is still closing. Only the latest request matters.
+            if (queuedNativePlaybackId != null) replyToNativePlayback(queuedNativePlaybackId, null);
+            queuedNativePlaybackId = id;
+            queuedNativePlayback = () -> playNative(id, payload);
+            return;
+        }
         lastNativePlaybackRequestId = id;
-        Intent intent = prefs.nativePlayback() && resumed && pageReady && nativePlaybackId == null
+        Intent intent = prefs.nativePlayback() && resumed && pageReady
             ? NativePlaybackRequest.toIntent(this, payload) : null;
         if (intent == null) {
             replyToNativePlayback(id, null);
@@ -994,16 +1015,58 @@ public class MainActivity extends ComponentActivity {
             + ",savedAt:" + result.getLongExtra("savedAt", 0)
             + ",started:" + result.getBooleanExtra("started", false)
             + ",ended:" + result.getBooleanExtra("ended", false)
-            + ",failed:" + result.getBooleanExtra("failed", false) + "}";
+            + ",failed:" + result.getBooleanExtra("failed", false)
+            + ",dismissed:" + result.getBooleanExtra("dismissed", false)
+            + ",zap:" + result.getIntExtra("zap", 0) + "}";
         js("window.dispatchEvent(new CustomEvent('iptvnator:android-playback-result',{detail:{id:"
             + JSONObject.quote(id) + ",result:" + data + "}}))");
     }
 
     private void deliverNativePlaybackResult() {
-        if (!resumed || pendingNativePlaybackResult == null) return;
+        if (!resumed) return;
         Runnable result = pendingNativePlaybackResult;
         pendingNativePlaybackResult = null;
-        result.run();
+        if (result != null) result.run();
+        Runnable queued = nativePlaybackId == null ? queuedNativePlayback : null;
+        if (queued == null) return;
+        queuedNativePlayback = null;
+        queuedNativePlaybackId = null;
+        queued.run();
+    }
+
+    private void showZapCover() {
+        zapCover.setVisibility(View.VISIBLE);
+        zapCover.removeCallbacks(hideZapCover);
+        // A slow provider: show the list again while the page still looks for the stream.
+        zapCover.postDelayed(hideZapCover, 4000);
+    }
+
+    /** Keys between two channels: Up and Down keep zapping, Back shows the list. */
+    private boolean handleZapKey(KeyEvent event) {
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0;
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_BACK:
+                if (event.getAction() == KeyEvent.ACTION_UP) hideZapCover.run();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                if (down && nativePlaybackId == null) {
+                    boolean up = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
+                        || event.getKeyCode() == KeyEvent.KEYCODE_CHANNEL_UP;
+                    showZapCover();
+                    js("window.__tvShell && window.__tvShell.zap && window.__tvShell.zap(" + (up ? -1 : 1) + ")");
+                }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return true;
+            default:
+                return false;
+        }
     }
 
     /** Retire a profile's screen while retaining its launch metadata and checkpoint. */
@@ -1013,6 +1076,11 @@ public class MainActivity extends ComponentActivity {
     }
 
     void stopNative(String id) {
+        if (id.equals(queuedNativePlaybackId)) {
+            queuedNativePlayback = null;
+            queuedNativePlaybackId = null;
+            return;
+        }
         if (!id.equals(nativePlaybackId)) return;
         nativePlaybackContent = null;
         NativePlayerActivity.revokeCheckpoint(id);
@@ -1099,7 +1167,7 @@ public class MainActivity extends ComponentActivity {
                 @Override
                 public void onDismiss(DialogInterface dialog) {
                     externalDialog = null;
-                    if (webView != null) webView.requestFocus(View.FOCUS_DOWN);
+                    if (webView != null && !webView.hasFocus()) webView.requestFocus(View.FOCUS_DOWN);
                 }
             })
             .show();
@@ -1440,6 +1508,8 @@ public class MainActivity extends ComponentActivity {
             nativePlaybackContent = null;
             Intent fallback = id == null ? null : NativePlayerActivity.takeCheckpoint(id);
             Intent result = resultCode == RESULT_OK && data != null ? data : fallback;
+            if (id != null && result != null && result.getIntExtra("zap", 0) != 0) showZapCover();
+            else hideZapCover.run();
             if (result == fallback) nativePlaybackCheckpoints.saveResult(content, id, result);
             if (id != null && nativePlaybackDocumentCurrent) {
                 // Autoplay can start from the result handler as soon as it runs.
