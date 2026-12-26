@@ -28,7 +28,7 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
   push:
-    branches: [master]
+    branches: [build/tv-apk]
     paths:
       - "tv-shell/**"
       - ".github/workflows/build-tv-shell-apk.yml"
